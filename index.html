@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="mn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <title>Personal Color AI</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Personal Color AI нүүр">
+      <span class="brand-mark">PC</span>
+      <span>PERSONAL COLOR <b>AI</b></span>
+    </a>
+    <div class="top-actions">
+      <span id="authStatus" class="auth-status">Нэвтрээгүй</span>
+      <button id="signOutBtn" class="button button-quiet hidden" type="button">Гарах</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">CAMERA-ASSISTED COLOUR ANALYSIS</p>
+        <h1>Өөрт тохирох өнгөө <span>нээж олоорой.</span></h1>
+        <p class="hero-copy">Камераар хацрын өнгөний сорьц авч, улирлын өнгөний урьдчилсан санал болон харьцуулж турших палет гаргана.</p>
+      </div>
+      <div class="hero-chip"><span class="pulse"></span> Нэг зураг · Хоёр сорьц · Нэг тайлан</div>
+    </section>
+
+    <section class="notice">
+      <strong>Чухал:</strong> Камерын RGB нь гэрэлтүүлэг, auto white balance, дэлгэц болон камерын тохиргооноос хамаардаг.
+      Энэ хувилбарын улирлын ангилал нь CIELAB хэмжилтэд суурилсан <b>урьдчилсан heuristic</b> бөгөөд
+      мэргэжлийн драпинг эсвэл бодит шошготой сургалтын загварыг орлохгүй. Шинжилгээ хийхдээ шүүлтүүргүй,
+      нүүр будалтгүй, урдаас жигд гэрэлтэй зураг ашиглаарай.
+    </section>
+
+    <section class="grid-main">
+      <article class="panel camera-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">01 / CAMERA</p>
+            <h2>Зураг авах</h2>
+          </div>
+          <span id="cameraState" class="small-state">Камер зогссон</span>
+        </div>
+
+        <div class="camera-stage">
+          <video id="video" autoplay playsinline muted></video>
+          <canvas id="captureCanvas" class="hidden"></canvas>
+          <div id="cameraPlaceholder" class="camera-placeholder">
+            <div class="camera-icon">◉</div>
+            <p>Камераа асаагаад нүүрээ эгц харуулна уу.</p>
+            <small>Камер зөвхөн энэ төхөөрөмж дээр зураг авахад ашиглагдана.</small>
+          </div>
+        </div>
+
+        <div class="button-row">
+          <button id="startCameraBtn" class="button button-secondary" type="button">Камер асаах</button>
+          <button id="captureBtn" class="button button-primary" type="button" disabled>Зураг авах</button>
+          <button id="retakeBtn" class="button button-quiet hidden" type="button">Дахин авах</button>
+        </div>
+
+        <div id="sampleHelp" class="sample-help">
+          Зураг авсны дараа зураг дээр зүүн, баруун хацрын арьсны төв хэсэгт тус бүр нэг удаа дарна.
+          Үс, нүд, хөмсөг, уруул болон сүүдэртэй хэсгийг бүү сонгоорой.
+        </div>
+        <div class="sample-status">
+          <span id="sampleOne" class="sample-pill">1. Зүүн хацар хүлээж байна</span>
+          <span id="sampleTwo" class="sample-pill">2. Баруун хацар хүлээж байна</span>
+        </div>
+        <button id="analyzeBtn" class="button button-primary button-wide" type="button" disabled>Өнгөний шинжилгээ хийх</button>
+        <p id="cameraMessage" class="message" role="status"></p>
+      </article>
+
+      <article class="panel result-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">02 / RESULT</p>
+            <h2>Таны өнгөний тайлан</h2>
+          </div>
+          <span id="resultBadge" class="tag">Хүлээгдэж байна</span>
+        </div>
+
+        <div id="emptyResult" class="empty-result">
+          <div class="empty-swatch">✳</div>
+          <h3>Одоогоор шинжилгээ алга</h3>
+          <p>Камер асааж, зураг аваад хоёр хацрын сорьц сонгоно уу.</p>
+        </div>
+
+        <div id="resultContent" class="hidden">
+          <div class="season-summary">
+            <div>
+              <p class="eyebrow">УРЬДЧИЛСАН УЛИРАЛ</p>
+              <h3 id="seasonName">—</h3>
+              <p id="seasonTraits" class="muted">—</p>
+            </div>
+            <div class="rgb-card">
+              <span>Sample RGB</span>
+              <b id="rgbValue">—</b>
+              <span id="labValue">CIELAB —</span>
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="seasonOverride">Драпингээр харьцуулсны дараах улирал</label>
+            <select id="seasonOverride">
+              <option value="auto">Автомат санал</option>
+              <option value="spring">Spring / Хавар</option>
+              <option value="summer">Summer / Зун</option>
+              <option value="autumn">Autumn / Намар</option>
+              <option value="winter">Winter / Өвөл</option>
+            </select>
+          </div>
+          <div class="palette-heading">
+            <h3>Туршиж үзэх өнгөнүүд</h3>
+            <span class="muted">Нүүрний дэргэд харьцуулна</span>
+          </div>
+          <div id="palette" class="palette"></div>
+          <div class="advice-card">
+            <h4>Өнгөний зөвлөмж</h4>
+            <p id="seasonAdvice">—</p>
+            <p id="avoidAdvice" class="muted">—</p>
+          </div>
+          <div class="metrics">
+            <div><span>Дулаан/сэрүүн</span><b id="undertoneMetric">—</b></div>
+            <div><span>Гэрэллэг</span><b id="lightMetric">—</b></div>
+            <div><span>Ханалт</span><b id="chromaMetric">—</b></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel save-panel">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">03 / CLOUD DATABASE</p>
+          <h2>Онлайн санд хадгалах</h2>
+          <p class="muted">Өөрийн бүртгэлээр нэвтэрч шинжилгээний мэдээллээ хадгална. Зураг сервер рүү илгээгдэхгүй.</p>
+        </div>
+      </div>
+
+      <div class="auth-grid">
+        <div class="auth-box">
+          <label for="emailInput">Имэйл</label>
+          <input id="emailInput" type="email" autocomplete="email" placeholder="name@example.com">
+          <label for="passwordInput">Нууц үг</label>
+          <input id="passwordInput" type="password" autocomplete="current-password" placeholder="Дор хаяж 6 тэмдэгт">
+          <div class="button-row">
+            <button id="signInBtn" class="button button-secondary" type="button">Нэвтрэх</button>
+            <button id="signUpBtn" class="button button-quiet" type="button">Бүртгүүлэх</button>
+          </div>
+          <p class="hint">Шинээр бүртгүүлэхэд имэйл баталгаажуулах зурвас ирж болно.</p>
+        </div>
+
+        <div class="auth-box">
+          <label for="displayName">Нэр (тайланд)</label>
+          <input id="displayName" type="text" maxlength="80" placeholder="Таны нэр">
+          <label for="notesInput">Тэмдэглэл (заавал биш)</label>
+          <textarea id="notesInput" rows="3" maxlength="500" placeholder="Жишээ: цонхны урд, будалтгүй..."></textarea>
+          <button id="saveBtn" class="button button-primary button-wide" type="button" disabled>Онлайн санд хадгалах</button>
+          <p id="dbMessage" class="message" role="status"></p>
+        </div>
+      </div>
+
+      <div class="history-head">
+        <div>
+          <p class="eyebrow">04 / MY HISTORY</p>
+          <h3>Миний хадгалсан шинжилгээнүүд</h3>
+        </div>
+        <button id="refreshHistoryBtn" class="button button-quiet" type="button" disabled>Шинэчлэх</button>
+      </div>
+      <div id="historyList" class="history-list">
+        <p class="muted">Өөрийн бүртгэлээр нэвтэрсний дараа хадгалсан түүх харагдана.</p>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>PERSONAL COLOR AI</span>
+      <span>Camera-assisted estimate · Not a medical or professional color diagnosis</span>
+    </footer>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
