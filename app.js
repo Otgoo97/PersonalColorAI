@@ -22,6 +22,27 @@ let samplePoints = [];
 let currentAnalysis = null;
 let currentUser = null;
 
+function showPage(page) {
+  const target = page === "analysis" && !currentUser ? "auth" : page === "history" && !currentUser ? "auth" : page;
+  document.querySelectorAll(".page-section").forEach(section => section.classList.add("hidden"));
+  const active = $( `page-${target}` );
+  if (active) active.classList.remove("hidden");
+  document.querySelectorAll("[data-go]").forEach(link => link.classList.toggle("active", link.dataset.go === target));
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+document.querySelectorAll("[data-go]").forEach(control => {
+  control.addEventListener("click", event => {
+    event.preventDefault();
+    const page = control.dataset.go;
+    if (page === "analysis" && !currentUser) return showPage("auth");
+    if (page === "history" && !currentUser) return showPage("auth");
+    showPage(page);
+  });
+});
+$("startAnalysisBtn").addEventListener("click", () => showPage("auth"));
+$("headerAuthBtn").addEventListener("click", () => showPage(currentUser ? "analysis" : "auth"));
+
 const SEASONS = {
   spring: {
     name: "Spring / Хавар",
@@ -129,14 +150,20 @@ function redrawMarkers() {
 }
 async function startCamera() {
   try {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error("Камер ашиглахын тулд HTTPS GitHub Pages эсвэл localhost дээр нээнэ үү.");
+    if (!window.isSecureContext) {
+      throw new Error("Камер ашиглахын тулд HTTPS хаягаар нээнэ үү.");
     }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("Энэ browser камераа шууд нээх боломжгүй байна. Safari-ийн Camera permission-ийг шалгах эсвэл зураг сонгох товч ашиглана уу.");
+    }
+    if (stream) stream.getTracks().forEach(track => track.stop());
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } }
+      video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 960 } }
     });
     video.srcObject = stream;
+    video.setAttribute("playsinline", "");
+    video.muted = true;
     await video.play();
     video.classList.remove("hidden");
     canvas.classList.add("hidden");
@@ -174,6 +201,37 @@ function retakePhoto() {
   updateSampleUI();
   setCameraMessage("Шинэ зураг авахад бэлэн.");
 }
+$("photoFileInput").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const imageUrl = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      ctx.drawImage(image, 0, 0);
+      URL.revokeObjectURL(imageUrl);
+      capturedImage = true;
+      samplePoints = [];
+      if (stream) stream.getTracks().forEach(track => track.stop());
+      stream = null;
+      video.classList.add("hidden");
+      canvas.classList.remove("hidden");
+      $("cameraPlaceholder").classList.add("hidden");
+      $("captureBtn").disabled = true;
+      $("retakeBtn").classList.remove("hidden");
+      $("cameraState").textContent = "Зураг сонгогдлоо — хацраа сонго";
+      updateSampleUI();
+      setCameraMessage("Зүүн болон баруун хацрын арьсны төв хэсгийг сонгоно уу.");
+    };
+    image.onerror = () => { URL.revokeObjectURL(imageUrl); setCameraMessage("Зургийг нээж чадсангүй. Өөр зураг сонгоно уу."); };
+    image.src = imageUrl;
+  } catch (error) {
+    setCameraMessage(error.message || "Зураг унших үед алдаа гарлаа.");
+  }
+});
+
 canvas.addEventListener("click", (event) => {
   if (!capturedImage || samplePoints.length >= 2) return;
   const rect = canvas.getBoundingClientRect();
@@ -238,9 +296,9 @@ function showAnalysis() {
   $("emptyResult").classList.add("hidden");
   $("resultContent").classList.remove("hidden");
   $("resultBadge").textContent = "Урьдчилсан санал";
-  $("seasonOverride").value = "auto";
   renderAnalysis(derived.suggestedSeason);
   $("saveBtn").disabled = !currentUser;
+  $("saveDecision").classList.remove("hidden");
   setCameraMessage("Шинжилгээ дууслаа. Палетыг нүүрний дэргэд бодитоор харьцуулж, шаардлагатай бол улирлаа гараар солиорой.");
 }
 function renderAnalysis(seasonKey) {
@@ -257,12 +315,6 @@ function renderAnalysis(seasonKey) {
   $("chromaMetric").textContent = currentAnalysis.saturation;
   renderPalette(seasonKey);
 }
-$("seasonOverride").addEventListener("change", (event) => {
-  if (!currentAnalysis) return;
-  const key = event.target.value === "auto" ? currentAnalysis.suggestedSeason : event.target.value;
-  renderAnalysis(key);
-});
-
 async function signUp() {
   if (!supabase) return showDbSetupMessage();
   const email = $("emailInput").value.trim();
@@ -274,9 +326,11 @@ async function signUp() {
   const { data, error } = await supabase.auth.signUp({ email, password });
   if (error) return setMessage("dbMessage", error.message);
   if (data.session) {
-    setMessage("dbMessage", "Бүртгэл амжилттай. Та нэвтэрлээ.", "success");
+    setMessage("dbMessage", "Бүртгэл амжилттай. Шинжилгээ рүү шилжлээ.", "success");
+    updateAuthUI(data.session.user);
+    showPage("analysis");
   } else {
-    setMessage("dbMessage", "Бүртгэл үүссэн. Имэйлээ шалгаж баталгаажуулаад нэвтэрнэ үү.", "success");
+    setMessage("dbMessage", "Бүртгэл үүслээ. Имэйлээ баталгаажуулаад энэ хуудсанд нэвтэрнэ үү.", "success");
   }
 }
 async function signIn() {
@@ -284,11 +338,17 @@ async function signIn() {
   const email = $("emailInput").value.trim();
   const password = $("passwordInput").value;
   if (!email || !password) return setMessage("dbMessage", "Имэйл, нууц үгээ оруулна уу.");
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) setMessage("dbMessage", error.message);
+  else {
+    updateAuthUI(data.user);
+    setMessage("dbMessage", "Амжилттай нэвтэрлээ. Шинжилгээ рүү шилжлээ.", "success");
+    showPage("analysis");
+  }
 }
 async function signOut() {
   if (supabase) await supabase.auth.signOut();
+  showPage("home");
 }
 function showDbSetupMessage() {
   setMessage("dbMessage", "Эхлээд Supabase төслийн URL болон publishable key-г supabase-config.js файлд оруулна уу.");
@@ -297,6 +357,7 @@ function updateAuthUI(user) {
   currentUser = user;
   $("authStatus").textContent = user ? `Нэвтэрсэн: ${user.email}` : "Нэвтрээгүй";
   $("signOutBtn").classList.toggle("hidden", !user);
+  $("headerAuthBtn").textContent = user ? "Шинжилгээ рүү →" : "♙ Нэвтрэх / Бүртгүүлэх";
   $("refreshHistoryBtn").disabled = !user;
   $("saveBtn").disabled = !user || !currentAnalysis;
   if (user) loadHistory();
@@ -306,38 +367,58 @@ async function saveAnalysis() {
   if (!supabase) return showDbSetupMessage();
   if (!currentUser) return setMessage("dbMessage", "Өгөгдөл хадгалахын тулд эхлээд нэвтэрнэ үү.");
   if (!currentAnalysis) return setMessage("dbMessage", "Эхлээд зураг авч шинжилгээ хийнэ үү.");
+
   const a = currentAnalysis;
-  const row = {
-    user_id: currentUser.id,
-    display_name: $("displayName").value.trim().slice(0, 80) || null,
-    season: a.selectedSeason,
-    suggested_season: a.suggestedSeason,
-    skin_r: a.r, skin_g: a.g, skin_b: a.b,
-    lab_l: Number(a.lab.L.toFixed(2)),
-    lab_a: Number(a.lab.a.toFixed(2)),
-    lab_b: Number(a.lab.b.toFixed(2)),
-    undertone_estimate: a.undertone,
-    lightness_estimate: a.lightness,
-    chroma_estimate: a.saturation,
-    notes: $("notesInput").value.trim().slice(0, 500) || null,
-    method: "two_cheek_patch_srgb_to_lab_heuristic_v1"
-  };
-  $("saveBtn").disabled = true;
-  setMessage("dbMessage", "Онлайн санд хадгалж байна...");
-  const { error } = await supabase.from("color_analyses").insert(row);
-  $("saveBtn").disabled = false;
-  if (error) {
-    setMessage("dbMessage", `Хадгалах алдаа: ${error.message}`);
-    return;
+  const saveBtn = $("saveBtn");
+  saveBtn.disabled = true;
+  setMessage("dbMessage", "Зураг болон шинжилгээг Supabase-д хадгалж байна...");
+
+  let photoPath = null;
+  try {
+    // Upload the captured canvas image into the user's own private Storage folder.
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(value => value ? resolve(value) : reject(new Error("Зургийг бэлтгэж чадсангүй.")), "image/jpeg", 0.88);
+    });
+    const fileName = `${Date.now()}.jpg`;
+    photoPath = `${currentUser.id}/${fileName}`;
+    const { error: uploadError } = await supabase.storage
+      .from("personal-color-photos")
+      .upload(photoPath, blob, { contentType: "image/jpeg", upsert: false });
+    if (uploadError) throw new Error(`Зураг upload алдаа: ${uploadError.message}`);
+
+    // Match the existing desktop project's public.color_results table.
+    const row = {
+      user_id: currentUser.id,
+      season: a.selectedSeason,
+      skin_r: Math.round(a.r),
+      skin_g: Math.round(a.g),
+      skin_b: Math.round(a.b),
+      brightness: Number(a.lab.L.toFixed(2)),
+      warmth: Number((a.lab.b - 0.35 * a.lab.a).toFixed(2)),
+      photo_path: photoPath
+    };
+    const { error: insertError } = await supabase.from("color_results").insert(row);
+    if (insertError) {
+      // Remove the uploaded photo if the database insert fails.
+      await supabase.storage.from("personal-color-photos").remove([photoPath]);
+      throw new Error(`Өгөгдөл хадгалах алдаа: ${insertError.message}`);
+    }
+    setMessage("dbMessage", "Зураг болон шинжилгээ амжилттай хадгалагдлаа.", "success");
+    await loadHistory();
+    return true;
+  } catch (error) {
+    setMessage("dbMessage", error.message || "Хадгалах үед алдаа гарлаа.");
+    return false;
+  } finally {
+    saveBtn.disabled = !currentUser || !currentAnalysis;
   }
-  setMessage("dbMessage", "Шинжилгээ таны онлайн бүртгэлд хадгалагдлаа.", "success");
-  await loadHistory();
 }
 async function loadHistory() {
   if (!supabase || !currentUser) return;
   const { data, error } = await supabase
-    .from("color_analyses")
-    .select("id, created_at, display_name, season, suggested_season, skin_r, skin_g, skin_b, undertone_estimate")
+    .from("color_results")
+    .select("id, created_at, season, skin_r, skin_g, skin_b, photo_path")
+    .eq("user_id", currentUser.id)
     .order("created_at", { ascending: false })
     .limit(20);
   if (error) {
@@ -354,14 +435,26 @@ async function loadHistory() {
     card.className = "history-item";
     const info = document.createElement("div");
     const title = document.createElement("strong");
-    title.textContent = `${item.display_name || "Миний шинжилгээ"} · ${SEASONS[item.season]?.name || item.season}`;
+    title.textContent = `Миний шинжилгээ · ${SEASONS[item.season]?.name || item.season}`;
     const meta = document.createElement("span");
-    const date = new Date(item.created_at).toLocaleString("mn-MN");
-    meta.textContent = `${date} · RGB ${item.skin_r}, ${item.skin_g}, ${item.skin_b} · ${item.undertone_estimate || ""}`;
+    meta.textContent = `${new Date(item.created_at).toLocaleString("mn-MN")} · RGB ${item.skin_r}, ${item.skin_g}, ${item.skin_b}`;
     info.append(title, meta);
+    card.append(info);
+    if (item.photo_path) {
+      const { data: signed, error: urlError } = await supabase.storage
+        .from("personal-color-photos")
+        .createSignedUrl(item.photo_path, 3600);
+      if (!urlError && signed?.signedUrl) {
+        const img = document.createElement("img");
+        img.src = signed.signedUrl;
+        img.alt = "Хадгалсан шинжилгээний зураг";
+        img.style.cssText = "width:72px;height:72px;object-fit:cover;border-radius:10px";
+        card.append(img);
+      }
+    }
     const dot = document.createElement("span");
     dot.style.cssText = `width:28px;height:28px;border-radius:50%;background:rgb(${item.skin_r},${item.skin_g},${item.skin_b});border:1px solid rgba(255,255,255,.25)`;
-    card.append(info, dot);
+    card.append(dot);
     $("historyList").append(card);
   }
 }
@@ -383,10 +476,22 @@ $("analyzeBtn").addEventListener("click", showAnalysis);
 $("signUpBtn").addEventListener("click", signUp);
 $("signInBtn").addEventListener("click", signIn);
 $("signOutBtn").addEventListener("click", signOut);
-$("saveBtn").addEventListener("click", saveAnalysis);
+$("saveBtn").addEventListener("click", async () => {
+  const saved = await saveAnalysis();
+  if (saved) showPage("history");
+});
+$("skipSaveBtn").addEventListener("click", () => {
+  currentAnalysis = null;
+  $("saveDecision").classList.add("hidden");
+  $("resultContent").classList.add("hidden");
+  $("emptyResult").classList.remove("hidden");
+  setMessage("dbMessage", "Энэ удаагийн шинжилгээг хадгалсангүй.", "success");
+  showPage("home");
+});
 $("refreshHistoryBtn").addEventListener("click", loadHistory);
 
 window.addEventListener("beforeunload", () => {
   if (stream) stream.getTracks().forEach(track => track.stop());
 });
 initAuth();
+showPage("home");
